@@ -1,5 +1,5 @@
 #ifndef REQUESTS_H
-#define REGUESTS_H
+#define REQUESTS_H
 
 #include <curl/curl.h>
 
