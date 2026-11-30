@@ -23,7 +23,11 @@ docker compose up -d --build
 
 ## About
 
+Discovery is a service made for the CPP Student Data Center that is designed to allow virtual routers to "discover themselves" in Proxmox without using the qemu guest agent.  Given that the mac address of the router's NIC is one of the few pieces of information that both VM and hypervisor share, it allows routers to send the service their own mac address and receive thier configuration in return.
 
+For the purposes of the SDC this is used to set the router's hostname to the resource pool containing the router.  This is then used to sort network traffic logs from the router after they are all aggregated via syslog and then ingested to Splunk.
+
+Discovery uses a poll based event loop to poll proxmox for its current VMs and keeps track of any VMs named `router` (the name we use for our automatically deployed routers).  Clients can simply send their mac address over tcp ([See Protocol](#protocol)) and if discovery has a record of it, it will return the json VM config for the router.  With the slight nuance that the json config object will also include a key value pair for `"pool"` containing the router's resource pool.
 
 ## Configuration
 
@@ -97,6 +101,3 @@ sequenceDiagram
 	Client->>Discovery: Request Message
 	Discovery->>Client: Response Message
 ```
-
-
-
