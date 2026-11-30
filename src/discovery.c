@@ -5,6 +5,7 @@
 #include <sys/epoll.h>
 #include <stdbool.h>
 #include <unistd.h>
+#include <signal.h>
 
 #include "env.h"
 #include "requests.h"
@@ -29,6 +30,12 @@ typedef struct env_configs_t{
 	uint16_t listen_port;
 	conn_configs_t conn_configs;
 } env_configs_t;
+
+sig_atomic_t graceful_shutdown = 0;
+
+static void sig_handle(int signal){
+	graceful_shutdown = 1;
+}
 
 bool health_check(thread_t *thread){
 	printf("Performing server health check\n");
@@ -250,7 +257,7 @@ int discovery(env_configs_t *configs, vm_configs_list_t *list){
 	}
 
 	struct epoll_event events[2] = {0};
-	while(1){
+	while(!graceful_shutdown){
 		int ready_timers = epoll_wait(efd, &events[0], sizeof(events) / sizeof(struct epoll_event), -1);
 		if(ready_timers == -1){
 			connection_cleanup(conn);
@@ -287,6 +294,11 @@ int discovery(env_configs_t *configs, vm_configs_list_t *list){
 			}
 		}
 	}
+
+	connection_cleanup(conn);
+	close(efd);
+	destroy_timer(poll_timer);
+	destroy_server_blocking(thread);
 
 	return 0;
 }
@@ -348,6 +360,15 @@ int populate_map(vm_configs_list_t *list){
 }
 
 int main(int argc, char **argv){
+	struct sigaction sa = {0};
+	sigemptyset(&sa.sa_mask);
+	sa_flags = 0;
+	sa.sa_handler = &sig_handle;
+	if(sigaction(SIGINT, &sa, NULL) == -1 || sigaction(SIGTERM, &sa, NULL) == -1){
+		printf("Error initializing signal handlers\n");
+		return 1;
+	}
+
 	char *env_path = DEFAULT_ENV;
 	if(argc > 1){
 		env_path = &argv[1][0];
