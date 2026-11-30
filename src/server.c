@@ -219,7 +219,8 @@ int wait_request(int efd, client_t *client, vm_configs_list_t *list){
 	}
 
 	client->send_buffer[0] = RES_SUCCESS;
-	client->send_buffer[1] = htons(config->config_size);
+	uint16_t res_size = htons(config->config_size);
+	memcpy(&client->send_buffer[1], &res_size, 2);
 	memcpy(&client->send_buffer[3], config->config_json, config->config_size);
 
 	client->send_used += config->config_size + 3;
@@ -434,6 +435,10 @@ int destroy_server_blocking(thread_t *thread){
 }
 
 bool restart_server(thread_t *thread){
+	if(thread->status < 1){
+		thread->status = TH_PARENT_JOIN;
+	}
+	pthread_join(thread->thread, NULL);
 	thread->status = TH_NORMAL;
 
 	// if(reset_timer(thread->health_check_timer) < 0){
