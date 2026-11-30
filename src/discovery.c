@@ -362,7 +362,7 @@ int populate_map(vm_configs_list_t *list){
 int main(int argc, char **argv){
 	struct sigaction sa = {0};
 	sigemptyset(&sa.sa_mask);
-	sa_flags = 0;
+	sa.sa_flags = 0;
 	sa.sa_handler = &sig_handle;
 	if(sigaction(SIGINT, &sa, NULL) == -1 || sigaction(SIGTERM, &sa, NULL) == -1){
 		printf("Error initializing signal handlers\n");
