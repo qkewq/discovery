@@ -2,13 +2,13 @@
 
 ## Table of Contents
 
-1. [Quick Install](#quick-install)
-2. [About](#about)
-3. [Configurations](#configuration)
-3a. [ENV File](#env-file)
-3b. [API Permissions](#api-permissions)
-4. [Protocol](#protocol)
-4a. [Version One](#version-one)
+- [Quick Install](#quick-install)
+- [About](#about)
+- [Configurations](#configuration)
+  - [ENV File](#env-file)
+  - [API Permissions](#api-permissions)
+- [Protocol](#protocol)
+  - [Version One](#version-one)
 
 ## Quick Install
 
