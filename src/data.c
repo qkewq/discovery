@@ -86,8 +86,6 @@ void delete_config(vm_configs_list_t *list, int vmid){
 	map_delete(list->mac_map, mac);
 	list->num_configs--;
 	pthread_mutex_unlock(&list->lock);
-
-	free(config->config_json);
 }
 
 void free_vm_configs_list(vm_configs_list_t *list){
