@@ -10,14 +10,8 @@ typedef struct set_string_t{
 } set_string_t;
 
 set_t *set_init(size_t num_buckets){
-	set_t *set = calloc(1, sizeof(set_t));
+	set_t *set = h_map_init(num_buckets);
 	if(!set){
-		return NULL;
-	}
-
-	set->map = h_map_init(num_buckets);
-	if(!set->map){
-		free(set);
 		return NULL;
 	}
 

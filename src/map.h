@@ -1,6 +1,8 @@
 #ifndef MAP_H
 #define MAP_H
 
+#include <stdint.h>
+
 typedef void (*custom_free_func_t)(void *);
 
 typedef struct map_node_t{
