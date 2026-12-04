@@ -58,32 +58,38 @@ bool health_check(thread_t *thread){
 	return false;
 }
 
-void free_and_reset_seen(vm_configs_list_t *list){
+void free_and_reset_seen(pools_list_t *list){
 	for(int i = 0; i < list->vmid_map->num_buckets; i++){
 		map_node_t *node = list->vmid_map->map[i];
 		while(node){
-			vm_config_t *config = (vm_config_t *)node->value;
-			if(!config->seen){
-				int vmid = config->vmid;
+			pool_t *pool = (pool_t *)node->value;
+			if(!pool->seen){
+				int vmid = pool->router_vmid;
 				node = node->next;
-				delete_config(list, vmid);
+				delete_pool(list, vmid);
 			}
 			else{
-				config->seen = 0;
+				pool->seen = 0;
 				node = node->next;
 			}
 		}
 	}
 }
 
-int update_list(vm_configs_list_t *list, connection_t *conn, env_configs_t *configs){
+void free_resource(resource_t *resource){
+	free(resource->node);
+	free(resource->pool);
+	free(resource);
+}
+
+int update_list(pools_list_t *list, connection_t *conn, conn_configs_t *conn_configs){
 	request_t req = {
 		.conn = *conn,
 		.method = GET_METHOD,
 		.path = "/api2/json/cluster/resources?type=vm",
 	};
 	printf("Polling proxmox for current vms\n");
-	response_t *res = make_request(&req, configs->conn_configs.pve_url);
+	response_t *res = make_request(&req, conn_configs->pve_url);
 	if(!res){
 		return -1;
 	}
@@ -105,13 +111,11 @@ int update_list(vm_configs_list_t *list, connection_t *conn, env_configs_t *conf
 
 	while(current){
 		next = current->next;
-		vm_config_t *config = get_config_by_vmid(list, current->vmid);
-		if(config){
-			config->seen = 1;
+		pool_t *pool = get_pool_by_vmid(list, current->vmid);
+		if(pool){
+			pool->seen = 1;
 			prev->next = next;
-			free(current->node);
-			free(current->pool);
-			free(current);
+			free_resource(current);
 			current = next;
 			continue;
 		}
@@ -126,71 +130,142 @@ int update_list(vm_configs_list_t *list, connection_t *conn, env_configs_t *conf
 	next = NULL;
 
 	while(current){
+		next = current->next;
+
 		req.conn = *conn;
 		req.method = GET_METHOD;
 		if(snprintf(req.path, sizeof(req.path), "/api2/json/nodes/%s/qemu/%d/config", current->node, current->vmid) > sizeof(req.path)){
-			current = current->next;
+			prev->next = next;
+			free_resource(current);
+			current = next;
 			continue;
 		}
 
-		res = make_request(&req, configs->conn_configs.pve_url);
+		res = make_request(&req, conn_configs->pve_url);
 		if(!res){
-			current = current->next;
+			prev->next = next;
+			free_resource(current);
+			current = next;
 			continue;
 		}
 
 		if(res->code != 200){
+			prev->next = next;
+			free_resource(current);
+			current = next;
 			free_response(res);
-			current = current->next;
 			continue;
 		}
 
-		vm_config_t *new_config = calloc(1, sizeof(vm_config_t));
-		if(!new_config){
+		pool_t *pool = calloc(1, sizeof(pool_t));
+		if(!pool){
+			prev->next = next;
+			free_resource(current);
+			current = next;
 			free_response(res);
-			current = current->next;
 			continue;
 		}
 
 		mac_addr_t zero_mac = {0};
-		new_config->vmid = current->vmid;
-		new_config->mac = extract_mac_addr(res->data, res->data_size);
-		if(memcmp(&new_config->mac, &zero_mac, sizeof(mac_addr_t)) == 0){
+		pool->router_mac = extract_mac_addr(res->data, res->data_size);
+		if(memcmp(&pool->router_mac, &zero_mac, sizeof(mac_addr_t)) == 0){
+			prev->next = next;
+			free_resource(current);
+			current = next;
 			free_response(res);
-			free(new_config);
-			current = current->next;
-			continue;
-		}
-		int pool_len = strlen(current->pool);
-		char *new_json = calloc(10 + pool_len + res->data_size, 1);
-		if(!new_json){
-			free(new_config);
-			free_response(res);
-			current = current->next;
+			free(pool);
 			continue;
 		}
 
-		// ts so scuffed :(
-		memcpy(new_json, res->data, 9); // magic
-		memcpy(&new_json[9], "\"pool\":\"", 8); // magic
-		memcpy(&new_json[17], current->pool, pool_len);
-		memcpy(&new_json[17 + pool_len], "\",", 2);
-		memcpy(&new_json[19 + pool_len], &res->data[9], res->data_size - 9);
+		pool->router_vmid = current->vmid;
+		pool->pool_name = current->pool;
+		current->pool = NULL;
 
-		new_config->config_json = new_json;
-		new_config->config_size = res->data_size + pool_len + 10;
-
-		if(add_config(list, new_config) == -1){
-			free(new_json);
-			free_response(res);
-			free(new_config);
-			current = current->next;
-			continue;
-		}
-		free(new_config);
+		prev->next = next;
+		free_resource(current);
+		current = next;
 		free_response(res);
 
-		current = current->next;
+		req.conn = *conn;
+		req.method = GET_METHOD;
+		if(snprintf(req.path, sizeof(req.path), "/api2/json/pools?poolid=%s", pool->pool_name) > sizeof(req.path)){
+			free(pool->pool_name);
+			free(pool);
+			continue;
+		}
+
+		res = make_request(&req, conn_configs->pve_url);
+		if(!res){
+			free(pool->pool_name);
+			free(pool);
+			continue;
+		}
+
+		if(res->code != 200){
+			free(pool->pool_name);
+			free(pool);
+			free_response(res);
+			continue;
+		}
+
+		pool->members = extract_member_vms(list, res->data, res->data_size);
+		if(!pool->members){
+			free(pool->pool_name);
+			free(pool);
+			free_response(res);
+			continue;
+		}
+
+		free_response(res);
+
+		vm_config_t *current_member = pool->members;
+		int error = 0;
+		while(current_member){
+			req.conn = *conn;
+			req.method = GET_METHOD;
+			if(snprintf(req.path, sizeof(req.path), "/api2/json/nodes/%s/qemu/%d/config", current_member->node, current_member->vmid) > sizeof(req.path)){
+				error = 1;
+				break;
+			}
+
+			res = make_request(&req, conn_configs->pve_url);
+			if(!res){
+				error = 1;
+				break;
+			}
+
+			if(res->code != 200){
+				free_response(res);
+				error = 1;
+				break;
+			}
+
+			current_member->devs = extract_devs(res->data, res->data_size);
+			if(!current_member->devs){
+				free_response(res);
+				error = 1;
+				break;
+			}
+			free_response(res);
+
+			current_member = current_member->next;
+		}
+		if(error){
+			free_members(list, pool->members);
+			free(pool->pool_name);
+			free(pool);
+			continue;
+		}
+
+		if(add_pool(list, pool) == -1){
+			free_members(list, pool->members);
+			free(pool->pool_name);
+			free(pool);
+			current = current->next;
+			continue;
+		}
+
+		free(pool);
 	}
 
 	current = dummy.next;
@@ -206,7 +281,7 @@ int update_list(vm_configs_list_t *list, connection_t *conn, env_configs_t *conf
 	return 0;
 }
 
-int discovery(env_configs_t *configs, vm_configs_list_t *list){
+int discovery(env_configs_t *configs, pools_list_t *list){
 	timerfd_t poll_timer = create_timer(configs->poll_timer_sec, 0);
 	if(!poll_timer){
 		return -1;
@@ -278,7 +353,7 @@ int discovery(env_configs_t *configs, vm_configs_list_t *list){
 			epoll_generic_t *generic = (epoll_generic_t *)events[i].data.ptr;
 			switch(generic->type){
 				case PT_POLL_UPSTREAM:
-					update_list(list, conn, configs);
+					update_list(list, conn, &configs->conn_configs);
 					reset_timer(generic->fd);
 					break;
 				case PT_THREAD_TIMER:
@@ -314,7 +389,7 @@ void missing_key(char *key){
 	printf("Required key missing: %s\n", key);
 }
 
-int populate_map(vm_configs_list_t *list){
+int populate_map(pools_list_t *list){
 	// FILE *file = fopen(PERSIST_FILE,"r");
 	// if(!file){
 	// 	return -1;
@@ -448,20 +523,21 @@ int main(int argc, char **argv){
 		return 1;
 	}
 
-	vm_configs_list_t * list = init_configs_list();
+	pools_list_t *list = init_pools_list();
 	if(!list){
 		free_configs(configs);
 		return 1;
 	}
 	if(populate_map(list) < 0){
 		free_configs(configs);
-		free_vm_configs_list(list);
+		free_pools_list(list);
+
 		return 1;
 	}
 
 	discovery(configs, list);
 	free_configs(configs);
-	free_vm_configs_list(list);
+	free_pools_list(list);
 
 	return 0;
 }

@@ -4,8 +4,9 @@
 #include <stdatomic.h>
 #include <netinet/in.h>
 
+#include "data.h"
+
 typedef int timerfd_t;
-typedef struct vm_configs_list_t vm_configs_list_t;
 
 typedef enum status_codes_t{
 	TH_PARENT_JOIN = -1,
@@ -20,7 +21,7 @@ typedef enum status_codes_t{
 typedef struct server_arg_t{
 	atomic_int *status;
 	// pthread_mutex_t *lock;
-	vm_configs_list_t *list;
+	pools_list_t *list;
 	struct sockaddr_in s_in;
 } server_arg_t;
 
@@ -31,7 +32,7 @@ typedef struct thread_t{
 	struct server_arg_t arg;
 } thread_t;
 
-thread_t *create_server(char *listen_addr, uint16_t listen_port, vm_configs_list_t *list);
+thread_t *create_server(char *listen_addr, uint16_t listen_port, pools_list_t *list);
 bool server_alive(thread_t *thread);
 int destroy_server_blocking(thread_t *thread);
 bool restart_server(thread_t *thread);
