@@ -244,8 +244,8 @@ net_device_t *extract_devs(char *data, size_t data_size){
 		}
 		new->dev_num = atoi(&data[i]);
 		value = strstr(&data[i], "\":\"");
-		i = value - data + 1;
-		int length = strcspn(value, "\"");
+		i = value - data + 3;
+		int length = strcspn(&data[i], "\"");
 		new->dev = calloc(length + 1, 1);
 		if(!new->dev){
 			free(new);
