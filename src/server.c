@@ -16,7 +16,6 @@
 #include "server.h"
 #include "timers.h"
 #include "polling.h"
-#include "data.h"
 
 #define HEALTH_CHECK_SEC 5
 #define HEALTH_CHECK_NSEC 0
@@ -175,7 +174,7 @@ int move_to_send(int efd, client_t *client){
 	return 0;
 }
 
-int wait_request(int efd, client_t *client, vm_configs_list_t *list){
+int wait_request(int efd, client_t *client, pools_list_t *list){
 	int buff_remaining = RECV_BUFF_SIZE - client->recv_used;
 	int num_recv = recv(client->generic.fd, &client->recv_buffer[client->recv_used], buff_remaining, 0);
 
@@ -202,28 +201,106 @@ int wait_request(int efd, client_t *client, vm_configs_list_t *list){
 	mac_addr_t mac = {0};
 	memcpy(&mac, &client->recv_buffer[1], 6);
 	// mac_addr_t mac = (mac_addr_t)client->recv_buffer[1];
-	vm_config_t *config = get_config_by_mac(list, mac);
+	pool_t*pool = get_pool_by_mac(list, mac);
 
-	if(!config){
+	if(!pool){
 		client->send_buffer[0] = RES_NOT_FOUND;
 		client->send_used++;
 		move_to_send(efd, client);
 		return 0;
 	}
 
-	if(config->config_size > SEND_BUFF_SIZE){
+	size_t response_size = 3;
+	int oversize = 0;
+	response_size += snprintf(&client->send_buffer[response_size], SEND_BUFF_SIZE - response_size,
+	"{\"pool\":{\"poolid\":\"%s\",\"members\":[", pool->pool_name);
+	if(response_size > SEND_BUFF_SIZE){
 		client->send_buffer[0] = RES_SERVER_ERROR;
-		client->send_used++;
+		client->send_used = 1;
+		move_to_send(efd, client);
+		return 0;
+	}
+
+	vm_config_t *current = pool->members;
+	while(current){
+		response_size += snprintf(&client->send_buffer[response_size], SEND_BUFF_SIZE - response_size,
+		"{");
+		if(response_size > SEND_BUFF_SIZE){
+			oversize = 1;
+			break;
+		}
+
+		net_device_t *dev = current->devs;
+		while(dev){
+			response_size += snprintf(&client->send_buffer[response_size], SEND_BUFF_SIZE - response_size,
+			"\"net%d\":\"%s\",", dev->dev_num, dev->dev);
+			dev = dev->next;
+			if(response_size > SEND_BUFF_SIZE){
+				oversize = 1;
+				break;
+			}
+		}
+		if(oversize){
+			break;
+		}
+
+		response_size += snprintf(&client->send_buffer[response_size], SEND_BUFF_SIZE - response_size,
+		"\"name\":\"%s\",", current->name);
+		if(response_size > SEND_BUFF_SIZE){
+			oversize = 1;
+			break;
+		}
+
+		response_size += snprintf(&client->send_buffer[response_size], SEND_BUFF_SIZE - response_size,
+		"\"node\":\"%s\",", current->node);
+		if(response_size > SEND_BUFF_SIZE){
+			oversize = 1;
+			break;
+		}
+
+		response_size += snprintf(&client->send_buffer[response_size], SEND_BUFF_SIZE - response_size,
+		"\"vmid\":%d", current->vmid);
+		if(response_size > SEND_BUFF_SIZE){
+			oversize = 1;
+			break;
+		}
+
+		response_size += snprintf(&client->send_buffer[response_size], SEND_BUFF_SIZE - response_size,
+		"}");
+		if(response_size > SEND_BUFF_SIZE){
+			oversize = 1;
+			break;
+		}
+
+		if(current->next){
+			response_size += snprintf(&client->send_buffer[response_size], SEND_BUFF_SIZE - response_size,
+			",");
+			if(response_size > SEND_BUFF_SIZE){
+				oversize = 1;
+				break;
+			}
+		}
+	}
+	if(oversize){
+		client->send_buffer[0] = RES_SERVER_ERROR;
+		client->send_used = 1;
+		move_to_send(efd, client);
+	}
+
+	response_size += snprintf(&client->send_buffer[response_size], SEND_BUFF_SIZE - response_size,
+	"]}}");
+	if(response_size > SEND_BUFF_SIZE){
+		client->send_buffer[0] = RES_SERVER_ERROR;
+		client->send_used = 1;
 		move_to_send(efd, client);
 		return 0;
 	}
 
 	client->send_buffer[0] = RES_SUCCESS;
-	uint16_t res_size = htons(config->config_size);
+	uint16_t res_size = htons(response_size - 3);
 	memcpy(&client->send_buffer[1], &res_size, 2);
-	memcpy(&client->send_buffer[3], config->config_json, config->config_size);
 
-	client->send_used += config->config_size + 3;
+	client->send_used = response_size;
 	move_to_send(efd, client);
 
 	return 0;
@@ -247,7 +324,7 @@ int send_response(client_t *client){
 	return 0;
 }
 
-int handle_client(int efd, client_t *client, int events, vm_configs_list_t *list){
+int handle_client(int efd, client_t *client, int events, pools_list_t *list){
 	switch(client->state){
 		case CTSTATE_WAITING_REQUEST:
 			wait_request(efd, client, list);
@@ -365,7 +442,7 @@ void *server_th(void *server_arg){
 
 }
 
-thread_t *create_server(char *listen_addr, uint16_t listen_port, vm_configs_list_t *list){
+thread_t *create_server(char *listen_addr, uint16_t listen_port, pools_list_t *list){
 	printf("Starting server thread with bind address %s:%d\n", listen_addr, listen_port);
 
 	thread_t *thread = calloc(1, sizeof(thread_t));
