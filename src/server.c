@@ -280,6 +280,8 @@ int wait_request(int efd, client_t *client, pools_list_t *list){
 				break;
 			}
 		}
+
+		current = current->next;
 	}
 	if(oversize){
 		client->send_buffer[0] = RES_SERVER_ERROR;
