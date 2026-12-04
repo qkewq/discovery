@@ -232,7 +232,7 @@ net_device_t *extract_devs(char *data, size_t data_size){
 
 	int error = 0;
 	data[data_size - 1] = '\0';
-	while((value = strstr(data[i], "\"net"))){
+	while((value = strstr(&data[i], "\"net"))){
 		i = value - data + 4;
 		if(data[i] < '0' || data[i] > '9'){
 			continue;
@@ -242,8 +242,8 @@ net_device_t *extract_devs(char *data, size_t data_size){
 			error = 1;
 			break;
 		}
-		new->dev_num = atoi(data[i]);
-		value = strstr(data[i], "\":\"");
+		new->dev_num = atoi(&data[i]);
+		value = strstr(&data[i], "\":\"");
 		i = value - data + 1;
 		int length = strcspn(value, "\"");
 		new->dev = calloc(length + 1, 1);

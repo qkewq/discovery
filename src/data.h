@@ -32,7 +32,7 @@ typedef struct member_vm_t{
 } member_vm_t;
 
 typedef struct vm_config_t{
-	vm_config_t *next;
+	struct vm_config_t *next;
 	int vmid;
 	setref_t *name;
 	setref_t *node;

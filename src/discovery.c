@@ -168,7 +168,7 @@ int update_list(pools_list_t *list, connection_t *conn, conn_configs_t *conn_con
 
 		mac_addr_t zero_mac = {0};
 		pool->router_mac = extract_mac_addr(res->data, res->data_size);
-		if(memcmp(&new_config->mac, &zero_mac, sizeof(mac_addr_t)) == 0){
+		if(memcmp(&pool->router_mac, &zero_mac, sizeof(mac_addr_t)) == 0){
 			prev->next = next;
 			free_resource(current);
 			current = next;
@@ -353,7 +353,7 @@ int discovery(env_configs_t *configs, pools_list_t *list){
 			epoll_generic_t *generic = (epoll_generic_t *)events[i].data.ptr;
 			switch(generic->type){
 				case PT_POLL_UPSTREAM:
-					update_list(list, conn, configs);
+					update_list(list, conn, &configs->conn_configs);
 					reset_timer(generic->fd);
 					break;
 				case PT_THREAD_TIMER:
