@@ -23,11 +23,11 @@ docker compose up -d --build
 
 ## About
 
-Discovery is a service made for the CPP Student Data Center that is designed to allow virtual routers to "discover themselves" in Proxmox without using the qemu guest agent.  Given that the mac address of the router's NIC is one of the few pieces of information that both VM and hypervisor share, it allows routers to send the service their own mac address and receive thier configuration in return.
+Discovery is a service made for the CPP Student Data Center that is designed to allow virtual routers to "discover themselves" and the resource pool they are in charge of in Proxmox without using the qemu guest agent.  Given that the mac address of the router's NIC is one of the few pieces of information that both VM and hypervisor share, it allows routers to send the service their own mac address and receive thier configuration in return.
 
 For the purposes of the SDC this is used to set the router's hostname to the resource pool containing the router.  This is then used to sort network traffic logs from the router after they are all aggregated via syslog and then ingested to Splunk.
 
-Discovery uses a poll based event loop to poll proxmox for its current VMs and keeps track of any VMs named `router` (the name we use for our automatically deployed routers).  Clients can simply send their mac address over tcp ([See Protocol](#protocol)) and if discovery has a record of it, it will return the json VM config for the router.  With the slight nuance that the json config object will also include a key value pair for `"pool"` containing the router's resource pool.
+Discovery uses a poll based event loop to poll proxmox for its current VMs and keeps an in memory list of resource pools, their members, and some of their configurations.  Clients (the routers) can simply send their mac address over tcp ([See Protocol](#protocol)) and if discovery has a record of it, it will return json data about the pool the router is in and the vms within that pool.
 
 ## Configuration
 
@@ -74,7 +74,7 @@ Version is always set to `0x01` followed by six bytes making the desired mac add
 
 Discovery then responds with a single response message:
 
-|RESPONSE CODE|CONFIG SIZE|CONFIG|
+|RESPONSE CODE|JSON SIZE|JSON|
 |:--:|:--:|:--:|
 |`1 byte`|`2 bytes`|`variable`|
 
@@ -86,11 +86,27 @@ Value for response code are currently defined as:
 
 If a response contains any response code other than `0x00 - Success` then no other data will follow and the connection will be terminated.  If the response code indicated success then the next two bytes are the length of the configuration in bytes, in network byte order.  Once the entire config is sent the connection will be terminated.
 
-Config is comprised of a json array containing the VMs configuration as well as the resource pool it is in.
+Config is comprised of a json object containing the pool the router is in as well as an array with information about the pool members, it contains the following:
+
+```json
+{
+  "pool":{
+    "poolid":"string",
+    "members":[
+      {
+        "net[n]":"string",
+        "vmid":int,
+        "name":"string",
+        "node":"string"
+      }
+    ]
+  }
+}
+```
 
 <!--
 +----------+-------------+----------+
-| RES CODE | CONFIG SIZE |  CONFIG  |
+| RES CODE |  JSON SIZE  |   JSON   |
 +----------+-------------+----------+
 |  1 byte  |   2 bytes   | VARIABLE |
 +----------+-------------+----------+
