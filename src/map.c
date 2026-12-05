@@ -111,7 +111,7 @@ void free_map(map_t *map){
 			free(current->value);
 			free(current);
 
-			current = current->next;
+			current = next;
 		}
 	}
 
@@ -137,7 +137,7 @@ void free_map_custom(map_t *map, custom_free_func_t custom){
 			free(current->value);
 			free(current);
 
-			current = current->next;
+			current = next;
 		}
 	}
 

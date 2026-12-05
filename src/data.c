@@ -87,7 +87,7 @@ void free_members(pools_list_t *list, vm_config_t *current){
 	vm_config_t *next = NULL;
 
 	while(current){
-		next = current;
+		next = current->next;
 		set_del_str(list->vm_names, current->name);
 		set_del_str(list->node_names, current->node);
 		free_net_devs(current->devs);

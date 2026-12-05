@@ -34,13 +34,13 @@ setref_t *set_get_str(set_t *set, char *str){
 		return NULL;
 	}
 	memcpy(set_string.str, str, string_len);
+	set_string.num_ref = 1;
 
 	if(h_map_insert(set, str, &set_string, sizeof(set_string)) != 0){
 		free(set_string.str);
 		return NULL;
 	}
 
-	set_string.num_ref = 1;
 	return set_string.str;
 }
 
@@ -53,8 +53,9 @@ void set_del_str(set_t *set, char *str){
 
 	set_string->num_ref--;
 	if(!set_string->num_ref){
-		free(set_string->str);
+		char *free_after = set_string->str;
 		h_map_delete(set, str);
+		free(free_after);
 	}
 
 	return;
